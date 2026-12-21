@@ -1,0 +1,973 @@
+/* ==========================================================================
+   Visibility: styles
+
+   The look: dark, with "frosted glass" panels. Glass is a see-through
+   background plus backdrop-filter: blur(...), which blurs whatever is
+   behind the panel (the map, or the glowing background). That's the effect
+   Apple uses in its own apps.
+
+   Colors are kept as named "custom properties" (the --name: value lines
+   below) so each one is defined once and used by name everywhere else.
+   ========================================================================== */
+
+:root {
+  color-scheme: dark; /* dark scrollbars, date pickers, etc. */
+
+  --bg: #060b14;
+  --text: #f2f5f8;
+  --text-2: rgba(235, 240, 245, 0.64);
+  --text-3: rgba(235, 240, 245, 0.44);
+
+  --glass: rgba(22, 28, 38, 0.55);
+  --glass-strong: rgba(16, 21, 30, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --blur: blur(28px) saturate(170%);
+
+  /* Status colors for the score: green, yellow, red. These three are
+     chosen to stay clear on a dark background, and they always appear
+     with a word (Good, Fair, Poor), never on their own. */
+  --good: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  --none: #8a8f98;
+
+  /* The color for chart lines and bars. */
+  --series: #338ced;
+
+  --radius: 26px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1); /* fast start, gentle finish */
+  --map-height-spot: 46vh;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  /* A deep ocean glow behind everything, for the glass to blur. */
+  background:
+    radial-gradient(1100px 700px at 15% 100%, rgba(14, 104, 150, 0.35), transparent 60%),
+    radial-gradient(900px 600px at 95% 55%, rgba(36, 64, 160, 0.3), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+.view-map {
+  overflow: hidden; /* the map fills the screen; nothing to scroll */
+}
+
+/* Shared frosted-glass look. */
+.glass,
+.card {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* Each tone sets --tone, and anything inside uses var(--tone). */
+.tone-good, [data-tone="good"] { --tone: var(--good); }
+.tone-warning, [data-tone="warning"] { --tone: var(--warning); }
+.tone-critical, [data-tone="critical"] { --tone: var(--critical); }
+.tone-none { --tone: var(--none); }
+
+/* ==========================================================================
+   The map, and how it shrinks
+   ========================================================================== */
+
+#map-wrap {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100vh;
+  height: 100dvh; /* the real visible height on phones, if supported */
+  z-index: 0;
+  /* The shrinking animation: when the height changes, slide to it over
+     0.7 seconds instead of jumping. */
+  transition: height 0.7s var(--ease);
+}
+
+.view-spot #map-wrap {
+  height: var(--map-height-spot);
+}
+
+/* On a spot's page, fade the bottom of the map into the background
+   instead of ending on a hard edge. pointer-events: none lets clicks pass
+   through the fade to the map. */
+#map-wrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 40%;
+  z-index: 500;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+  opacity: 0;
+  transition: opacity 0.7s var(--ease);
+}
+
+.view-spot #map-wrap::after {
+  opacity: 1;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+  background: #0b0f16;
+}
+
+/* Dim and slightly desaturate the satellite pictures, so the glass panels
+   and white text on top of them stay easy to read. */
+.leaflet-tile-pane {
+  filter: brightness(0.72) saturate(0.9);
+}
+
+/* Leaflet's own controls, restyled to match. */
+.leaflet-control-attribution {
+  background: rgba(8, 12, 18, 0.6) !important;
+  color: var(--text-3) !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--text-2) !important;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 14px !important;
+  overflow: hidden;
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+}
+
+.leaflet-control-zoom a {
+  background: var(--glass) !important;
+  color: var(--text) !important;
+  border-bottom-color: var(--glass-border) !important;
+}
+
+.view-spot .leaflet-control-zoom {
+  display: none;
+}
+
+/* ==========================================================================
+   Spot bubbles
+   ========================================================================== */
+
+.bubble-icon {
+  background: none;
+  border: none;
+}
+
+.bubble {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 16px 4px 4px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  /* Gently bob up and down, "hovering" over the spot. */
+  animation: float 5s ease-in-out infinite;
+  transition: transform 0.3s var(--ease), opacity 0.4s;
+}
+
+.leaflet-marker-icon:hover .bubble,
+.leaflet-marker-icon:focus-visible .bubble {
+  transform: scale(1.07);
+}
+
+.leaflet-marker-icon:focus-visible {
+  outline: none;
+}
+
+.leaflet-marker-icon:focus-visible .bubble {
+  border-color: var(--text);
+}
+
+.bubble-score {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--tone);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--tone) 70%, transparent);
+}
+
+/* Dark text on yellow, which white text would be hard to read on. */
+.tone-warning .bubble-score {
+  color: #1d1400;
+}
+
+/* A soft ring that keeps pulsing outward from the score. */
+.bubble-score::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--tone);
+  animation: halo 2.8s ease-out infinite;
+}
+
+.bubble-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.bubble-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bubble-label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+/* On a spot's page, the other bubbles fade back. */
+.view-spot .bubble {
+  opacity: 0.5;
+}
+
+.view-spot .bubble.selected {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+@keyframes float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -6px; }
+}
+
+@keyframes halo {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+
+/* ==========================================================================
+   Map view: title, key, loading message
+   ========================================================================== */
+
+.brand,
+.legend,
+.toast,
+.back {
+  position: fixed;
+  z-index: 10;
+  border-radius: 18px;
+  transition: opacity 0.4s, translate 0.5s var(--ease);
+}
+
+.brand {
+  top: max(16px, env(safe-area-inset-top));
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 18px;
+}
+
+.brand-name {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.brand-sub {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.legend {
+  left: 16px;
+  bottom: 28px;
+  padding: 12px 14px;
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--text-2);
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.toast {
+  left: 50%;
+  bottom: 32px;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 10px 18px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+/* Hide the map view's pieces on a spot's page, and the reverse. */
+.view-spot .brand,
+.view-spot .legend {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.back {
+  top: max(16px, env(safe-area-inset-top));
+  left: 16px;
+  padding: 10px 16px 10px 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.back span {
+  font-size: 22px;
+  line-height: 0;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.view-map .back {
+  opacity: 0;
+  translate: 0 -12px;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Spot view
+   ========================================================================== */
+
+#spot {
+  position: relative;
+  z-index: 1;
+  max-width: 760px;
+  margin: 0 auto;
+  /* Start the cards a little above the bottom of the map, so the first one
+     overlaps it and you can see the map blurred through the glass. */
+  /* The bottom padding leaves room for the floating rating prompt. */
+  padding: calc(var(--map-height-spot) - 80px) 16px 110px;
+  /* Clicks on the empty space above the cards fall through to the map
+     (so its bubbles stay clickable); the cards themselves take clicks. */
+  pointer-events: none;
+}
+
+#spot[hidden] {
+  display: none;
+}
+
+#spot > * {
+  pointer-events: auto;
+}
+
+.card {
+  margin: 0 0 14px;
+  padding: 22px 24px;
+  border-radius: var(--radius);
+  animation: rise 0.6s var(--ease) both;
+}
+
+#factors .card:nth-child(1) { animation-delay: 0.05s; }
+#factors .card:nth-child(2) { animation-delay: 0.1s; }
+#factors .card:nth-child(3) { animation-delay: 0.15s; }
+
+@keyframes rise {
+  from { opacity: 0; translate: 0 24px; }
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.card-lead {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.fine {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+footer.fine {
+  padding: 8px 8px 0;
+  text-align: center;
+  line-height: 1.5;
+}
+
+/* ----- the hero card: the big score ----- */
+
+.hero {
+  padding: 28px 28px 24px;
+  background: var(--glass-strong);
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.hero h1 {
+  margin: 6px 0 4px;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.hero-score {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.hero-number {
+  font-size: clamp(104px, 26vw, 156px);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.055em;
+  color: var(--tone, var(--text));
+}
+
+.hero-out-of {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 6px 14px 6px 12px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--tone, var(--none)) 20%, transparent);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone, var(--none));
+}
+
+.meter {
+  height: 6px;
+  margin: 20px 0 16px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.meter > div {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tone, var(--none));
+  transition: width 0.9s var(--ease);
+}
+
+.hero-summary {
+  margin: 0 0 6px;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.hero .fine {
+  margin: 0;
+}
+
+/* ----- factor cards ----- */
+
+.factor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.impact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.impact-bar {
+  width: 54px;
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.impact-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-2);
+}
+
+.factor-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.factor-stat {
+  margin: 0 0 4px;
+}
+
+.factor-value {
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.factor-unit {
+  margin-left: 6px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.factor-detail {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.factor-detail:empty {
+  display: none;
+}
+
+.factor-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+/* The compass dial for wind and wave direction. */
+.dial {
+  flex: none;
+  margin: 0;
+  text-align: center;
+}
+
+.dial svg {
+  display: block;
+  width: 72px;
+  height: 72px;
+}
+
+.dial-ring {
+  fill: rgba(255, 255, 255, 0.05);
+  stroke: rgba(255, 255, 255, 0.16);
+}
+
+.dial-n {
+  fill: var(--text-3);
+  font-size: 9px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.dial-arrow path {
+  fill: var(--text);
+}
+
+.dial-arrow line {
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.dial figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+/* ----- charts (drawn by charts.js) ----- */
+
+.chart {
+  position: relative;
+  margin-top: 18px;
+}
+
+.chart svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y; /* let a finger still scroll the page */
+}
+
+.chart .grid {
+  stroke: rgba(255, 255, 255, 0.07);
+}
+
+.chart .tick {
+  fill: var(--text-3);
+  font-size: 11px;
+}
+
+.chart .bar {
+  transition: opacity 0.15s;
+}
+
+.chart .bar.faded {
+  opacity: 0.45;
+  stroke: var(--series);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+
+.chart .bar.dimmed {
+  opacity: 0.35;
+}
+
+.chart .crosshair {
+  stroke: rgba(255, 255, 255, 0.4);
+}
+
+.chart .marker {
+  stroke: #0e141d;
+  stroke-width: 2;
+}
+
+.chart .marker-label {
+  fill: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 0;
+  translate: -50% calc(-100% - 4px);
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  background: rgba(8, 12, 18, 0.88);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.chart-tooltip[hidden] {
+  display: none;
+}
+
+.table-view summary {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.table-view table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-view th,
+.table-view td {
+  padding: 4px 0;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.table-view th {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+/* ----- the rating form ----- */
+
+#rating-form {
+  margin-top: 18px;
+}
+
+.field {
+  display: block;
+  margin: 0 0 18px;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field small,
+.field + small {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+input[type="number"],
+input[type="datetime-local"] {
+  width: 100%;
+  padding: 11px 14px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  outline: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+input:focus {
+  border-color: var(--series);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+input::placeholder {
+  color: var(--text-3);
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.range-row span {
+  color: var(--text-2);
+}
+
+.two-up {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* Segmented control: radio buttons dressed as one row of buttons. The
+   real radio sits invisibly on top of each label, so it still works with
+   the keyboard and screen readers. */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--glass-border);
+}
+
+.segmented label {
+  position: relative;
+  flex: 1 1 auto;
+}
+
+.segmented input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented span {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-2);
+  transition: background 0.2s, color 0.2s;
+}
+
+.segmented input:checked + span {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.segmented input:focus-visible + span {
+  outline: 2px solid var(--series);
+  outline-offset: 1px;
+}
+
+button.primary {
+  padding: 13px 26px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: #0a0f18;
+  background: var(--text);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 0.15s, opacity 0.2s;
+}
+
+button.primary:active {
+  transform: scale(0.97);
+}
+
+button.primary:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.form-message {
+  min-height: 1.4em;
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+/* ----- the floating "Swam here today?" prompt ----- */
+
+.rate-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 10;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 20px;
+  border-radius: 999px;
+  font: inherit;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.35s, translate 0.45s var(--ease);
+}
+
+.rate-prompt-question {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.rate-prompt-action {
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0a0f18;
+  background: var(--text);
+}
+
+.rate-prompt:hover .rate-prompt-action {
+  background: #ffffff;
+}
+
+/* Out of the way: on the map view, while the form is showing, and after
+   a rating has been saved. */
+.view-map .rate-prompt,
+.rate-prompt.tucked,
+.rate-prompt.done {
+  opacity: 0;
+  translate: -50% 20px;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Small screens and reduced motion
+   ========================================================================== */
+
+@media (max-width: 560px) {
+  .card {
+    padding: 20px 18px;
+  }
+
+  .two-up {
+    grid-template-columns: 1fr;
+  }
+
+  .factor-value {
+    font-size: 40px;
+  }
+}
+
+/* People can ask their device for less motion (a setting on Mac, iPhone
+   and others). For them, skip the floating, pulsing and sliding. */
+@media (prefers-reduced-motion: reduce) {
+  .bubble,
+  .bubble-score::after,
+  .card {
+    animation: none;
+  }
+
+  #map-wrap,
+  .meter > div {
+    transition: none;
+  }
+}

@@ -1,5 +1,7 @@
 """
-Fetch hour-by-hour conditions for a stretch of days.
+Fetch hour-by-hour conditions for a stretch of days, for one spot.
+
+Every function takes a `spot`: one of the dicts in spots.py.
 
 fetch_spot.py asks the APIs "what's it like right now?". A rating can be
 about any time in the last few months, so here we ask "what was it like,
@@ -16,13 +18,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from fetch_spot import (
-    LATITUDE,
-    LONGITUDE,
-    NOAA_STATION_ID,
-    SPOT_TIMEZONE,
-    TIMEOUT_SECONDS,
-)
+from fetch_spot import TIMEOUT_SECONDS
 
 # How many days of conditions before the rated day to fetch and save.
 DAYS_BEFORE = 3
@@ -49,9 +45,13 @@ MARINE_VARIABLES = [
 ]
 
 
-def spot_now():
-    """The current time at the spot, rounded down to the minute."""
-    now = datetime.now(ZoneInfo(SPOT_TIMEZONE))
+def spot_now(spot):
+    """The current time at the spot, rounded down to the minute.
+
+    Uses the spot's time zone, so "now" means now at the beach, not
+    wherever the computer running this happens to be.
+    """
+    now = datetime.now(ZoneInfo(spot["timezone"]))
     # Drop the time zone label so it compares cleanly with API times,
     # which are already in local time but carry no label.
     return now.replace(tzinfo=None, second=0, microsecond=0)
@@ -71,11 +71,11 @@ def get_open_meteo(url, params):
     return data
 
 
-def fetch_weather_range(start, end):
+def fetch_weather_range(spot, start, end):
     """Hourly weather from the start date through the end date."""
     return get_open_meteo("https://api.open-meteo.com/v1/forecast", {
-        "latitude": LATITUDE,
-        "longitude": LONGITUDE,
+        "latitude": spot["latitude"],
+        "longitude": spot["longitude"],
         # A list joined with commas, e.g. "temperature_2m,precipitation,..."
         "hourly": ",".join(WEATHER_VARIABLES),
         # Dates as "2026-12-21". isoformat() writes them that way.
@@ -84,31 +84,31 @@ def fetch_weather_range(start, end):
         "wind_speed_unit": "mph",
         "temperature_unit": "fahrenheit",
         "precipitation_unit": "inch",
-        "timezone": SPOT_TIMEZONE,
+        "timezone": spot["timezone"],
     })
 
 
-def fetch_marine_range(start, end):
+def fetch_marine_range(spot, start, end):
     """Hourly waves, swell and sea temperature, start through end."""
     return get_open_meteo("https://marine-api.open-meteo.com/v1/marine", {
-        "latitude": LATITUDE,
-        "longitude": LONGITUDE,
+        "latitude": spot["latitude"],
+        "longitude": spot["longitude"],
         "hourly": ",".join(MARINE_VARIABLES),
         "start_date": start.isoformat(),
         "end_date": end.isoformat(),
         "length_unit": "imperial",
         "temperature_unit": "fahrenheit",
-        "timezone": SPOT_TIMEZONE,
+        "timezone": spot["timezone"],
     })
 
 
-def fetch_tides_range(start, end):
+def fetch_tides_range(spot, start, end):
     """High and low tides, start through end (same settings as step 1)."""
     response = requests.get(
         "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter",
         params={
             "product": "predictions",
-            "station": NOAA_STATION_ID,
+            "station": spot["noaa_station_id"],
             "begin_date": start.strftime("%Y%m%d"),
             "end_date": end.strftime("%Y%m%d"),
             "datum": "MLLW",
@@ -127,16 +127,18 @@ def fetch_tides_range(start, end):
     return data
 
 
-def fetch_history(day):
-    """Everything we save with a rating for `day` (a date).
+def fetch_history(spot, day, days_after=0):
+    """Hourly conditions at `spot` around `day` (a date).
 
     Weather and marine: from DAYS_BEFORE days earlier through the end of
-    `day`. Tides go one day further, so even a rating late at night can
-    find "the next tide".
+    `day`, plus `days_after` more days of forecast. A rating uses 0; the
+    spot page uses 2 to show the next 48 hours. Tides go one day further,
+    so even the last hour can find "the next tide".
     """
     start = day - timedelta(days=DAYS_BEFORE)
+    end = day + timedelta(days=days_after)
     return {
-        "weather": fetch_weather_range(start, day),
-        "marine": fetch_marine_range(start, day),
-        "tides": fetch_tides_range(start, day + timedelta(days=1)),
+        "weather": fetch_weather_range(spot, start, end),
+        "marine": fetch_marine_range(spot, start, end),
+        "tides": fetch_tides_range(spot, start, end + timedelta(days=1)),
     }

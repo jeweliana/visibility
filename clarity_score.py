@@ -1,7 +1,7 @@
 """
 Step 2: a hand-tuned water clarity score.
 
-Run it with:  python3 clarity_score.py
+Run it with:  python3 clarity_score.py     (scores every spot in spots.py)
 
 The work happens in two stages, kept apart on purpose:
 
@@ -20,8 +20,8 @@ real visibility reports come in.
 
 from datetime import datetime, timedelta
 
-from fetch_spot import LATITUDE, LONGITUDE, SPOT_NAME
 from history import fetch_history, spot_now
+from spots import SPOTS
 
 
 def clamp(value, low, high):
@@ -92,6 +92,7 @@ def build_inputs(history, when):
         "time": when.strftime("%Y-%m-%dT%H:%M"),
         "wave_height_ft": hourly_value(marine, "wave_height", when),
         "wave_period_s": hourly_value(marine, "wave_period", when),
+        "wave_direction_deg": hourly_value(marine, "wave_direction", when),
         "swell_height_ft": hourly_value(marine, "swell_wave_height", when),
         "swell_period_s": hourly_value(marine, "swell_wave_period", when),
         "sea_temp_f": hourly_value(marine, "sea_surface_temperature", when),
@@ -122,26 +123,34 @@ def score_clarity(inputs):
 
     If an API had no value for something (None), that factor gets no
     penalty and the reason says "no data", rather than crashing.
-    """
-    penalties = []  # list of (points, reason), so we can show our working
 
-    needed = ["wave_height_ft", "wind_speed_mph", "cloud_cover_pct"]
-    missing = [name for name in needed if inputs[name] is None]
-    for name in missing:
-        penalties.append((0, f"{name}: no data"))
+    Each penalty is a dict like
+        {"factor": "waves", "points": 34.0, "max": 40, "reason": "waves 5.2 ft"}
+    The factor name lets the web page give each one its own section, and
+    "max" lets it show how much of its cap a factor is using.
+    """
+    penalties = []  # so we can show our working
+
+    def add(factor, points, cap, reason):
+        penalties.append({"factor": factor, "points": round(points, 1),
+                          "max": cap, "reason": reason})
 
     # 1. Waves (the biggest factor). Breaking waves stir sand and silt off
     #    the bottom. Under 1 ft is no penalty; each foot above that costs
     #    8 points, up to 40.
-    if "wave_height_ft" not in missing:
+    if inputs["wave_height_ft"] is None:
+        add("waves", 0, 40, "waves: no data")
+    else:
         waves = clamp((inputs["wave_height_ft"] - 1) * 8, 0, 40)
-        penalties.append((waves, f"waves {inputs['wave_height_ft']:.1f} ft"))
+        add("waves", waves, 40, f"waves {inputs['wave_height_ft']:.1f} ft")
 
     # 2. Wind. Choppy water stirs up the top layer and scatters light.
     #    Up to 10 mph is fine; each mph above that costs 1.5 points, up to 20.
-    if "wind_speed_mph" not in missing:
+    if inputs["wind_speed_mph"] is None:
+        add("wind", 0, 20, "wind: no data")
+    else:
         wind = clamp((inputs["wind_speed_mph"] - 10) * 1.5, 0, 20)
-        penalties.append((wind, f"wind {inputs['wind_speed_mph']:.0f} mph"))
+        add("wind", wind, 20, f"wind {inputs['wind_speed_mph']:.0f} mph")
 
     # 3. Recent rain. Runoff carries dirt into the water, and the effect
     #    fades over a few days. Rain in the last 24h counts twice: once on
@@ -149,25 +158,27 @@ def score_clarity(inputs):
     #    15 points, up to 30.
     weighted_rain = inputs["rain_24h_in"] + inputs["rain_72h_in"]
     rain = clamp(weighted_rain * 15, 0, 30)
-    penalties.append((rain, f"rain {inputs['rain_24h_in']:.2f} in (24h), "
-                            f"{inputs['rain_72h_in']:.2f} in (72h)"))
+    add("rain", rain, 30, f"rain {inputs['rain_24h_in']:.2f} in (24h), "
+                          f"{inputs['rain_72h_in']:.2f} in (72h)")
 
     # 4. Tide. A rising tide pushes clean offshore water in; a falling tide
     #    drains murkier water from the shallows out over the reef.
     if inputs["tide_rising"] is False:
-        penalties.append((5, "falling tide"))
+        add("tide", 5, 5, "falling tide")
     elif inputs["tide_rising"] is True:
-        penalties.append((0, "rising tide"))
+        add("tide", 0, 5, "rising tide")
     else:
-        penalties.append((0, "tide: no data"))
+        add("tide", 0, 5, "tide: no data")
 
     # 5. Clouds. They don't make the water dirtier, but less sunlight means
     #    you can't see as far. Small effect: up to 5 points.
-    if "cloud_cover_pct" not in missing:
+    if inputs["cloud_cover_pct"] is None:
+        add("clouds", 0, 5, "cloud cover: no data")
+    else:
         clouds = inputs["cloud_cover_pct"] / 100 * 5
-        penalties.append((clouds, f"cloud cover {inputs['cloud_cover_pct']}%"))
+        add("clouds", clouds, 5, f"cloud cover {inputs['cloud_cover_pct']}%")
 
-    score = clamp(100 - sum(points for points, _ in penalties), 0, 100)
+    score = clamp(100 - sum(p["points"] for p in penalties), 0, 100)
 
     return {
         "score": round(score),
@@ -186,12 +197,22 @@ def score_to_label(score):
     return "Poor"
 
 
-def main():
-    now = spot_now()
-    inputs = build_inputs(fetch_history(now.date()), now)
-    result = score_clarity(inputs)
+def score_spot_now(spot):
+    """Fetch a spot's conditions and score them for right now.
 
-    print(f"Clarity for {SPOT_NAME} ({LATITUDE}, {LONGITUDE})")
+    Returns the score_clarity() result plus the inputs it was worked out
+    from. The web app (app.py) uses this for the map.
+    """
+    now = spot_now(spot)
+    inputs = build_inputs(fetch_history(spot, now.date()), now)
+    return {**score_clarity(inputs), "inputs": inputs}
+
+
+def print_spot(spot):
+    result = score_spot_now(spot)
+    inputs = result["inputs"]
+
+    print(f"Clarity for {spot['name']} ({spot['latitude']}, {spot['longitude']})")
     print(f"at {inputs['time']}\n")
 
     print("Inputs:")
@@ -199,12 +220,18 @@ def main():
         print(f"  {name:20} {value}")
 
     print("\nPenalties:")
-    for points, reason in result["penalties"]:
-        print(f"  -{points:5.1f}  {reason}")
+    for penalty in result["penalties"]:
+        print(f"  -{penalty['points']:5.1f}  {penalty['reason']}")
 
     # No distance in feet: we have no real data yet to turn a score into
     # feet. That waits until users have submitted ratings.
     print(f"\nScore: {result['score']} / 100  ({result['label']})")
+
+
+def main():
+    for spot in SPOTS:
+        print_spot(spot)
+        print("\n" + "-" * 60 + "\n")
 
 
 if __name__ == "__main__":

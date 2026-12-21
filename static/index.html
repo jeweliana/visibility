@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Makes the page fit phone screens instead of showing a shrunk desktop page. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#060b14">
+  <title>Visibility</title>
+
+  <!-- Leaflet, the map library, loaded from a public server (unpkg).
+       "integrity" is a fingerprint of the exact file: if what arrives
+       doesn't match it, the browser refuses to run it. -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<!-- The body's class says which view is showing: "view-map" (the whole
+     map) or "view-spot" (one spot's page, with the map shrunk to the top).
+     style.css does the rest, including the shrinking animation. -->
+<body class="view-map">
+
+  <!-- The map. It stays on screen in both views, behind everything else. -->
+  <div id="map-wrap"><div id="map"></div></div>
+
+  <!-- Map view: title, color key, loading message. -->
+  <header class="brand glass">
+    <span class="brand-name">Visibility</span>
+    <span class="brand-sub">Water clarity · Oahu</span>
+  </header>
+
+  <aside class="legend glass" aria-label="What the colors mean">
+    <div><span class="swatch tone-good"></span>60–100 Good to Excellent</div>
+    <div><span class="swatch tone-warning"></span>40–59 Fair</div>
+    <div><span class="swatch tone-critical"></span>0–39 Poor</div>
+  </aside>
+
+  <p id="map-status" class="toast glass" role="status">Loading conditions…</p>
+
+  <!-- Spot view. app.js fills this in when a spot is opened. -->
+  <a id="back" class="back glass" href="#">
+    <span aria-hidden="true">‹</span> All spots
+  </a>
+
+  <main id="spot" hidden>
+    <section class="card hero" id="hero">
+      <p class="eyebrow">Water clarity · right now</p>
+      <h1 id="spot-name"></h1>
+      <div class="hero-score">
+        <span id="hero-number" class="hero-number"></span>
+        <span class="hero-out-of">/ 100</span>
+      </div>
+      <p class="status-pill"><span class="dot"></span><span id="hero-label"></span></p>
+      <div class="meter" aria-hidden="true"><div id="hero-meter"></div></div>
+      <p id="hero-summary" class="hero-summary"></p>
+      <p id="hero-updated" class="fine"></p>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Next 48 hours</h2>
+      <p id="best-window" class="card-lead"></p>
+      <div id="chart-score" class="chart"></div>
+    </section>
+
+    <!-- One card per factor, biggest effect first. Built by app.js. -->
+    <div id="factors"></div>
+
+    <section class="card" id="rate">
+      <h2 class="card-title">Rate this spot</h2>
+      <p class="card-lead">Been in the water here in the last 90 days? Tell us what it was like.
+        Anything you're not sure about can stay on Unknown or blank.</p>
+
+      <form id="rating-form">
+        <label class="field">
+          <span class="field-label">When were you in the water?</span>
+          <input type="datetime-local" name="observed_at">
+          <small>Local time at the spot. Leave blank for right now.</small>
+        </label>
+
+        <!-- A "segmented control": radio buttons styled as one row of
+             buttons. Only one can be picked, and Unknown starts picked. -->
+        <fieldset class="field">
+          <legend class="field-label">Sky</legend>
+          <div class="segmented">
+            <label><input type="radio" name="sky" value="" checked><span>Unknown</span></label>
+            <label><input type="radio" name="sky" value="sunny"><span>Sunny</span></label>
+            <label><input type="radio" name="sky" value="partly_cloudy"><span>Partly cloudy</span></label>
+            <label><input type="radio" name="sky" value="cloudy"><span>Cloudy</span></label>
+            <label><input type="radio" name="sky" value="rainy"><span>Rainy</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">Wave height (ft)</legend>
+          <div class="range-row">
+            <input type="number" name="wave_min_ft" min="0" max="60" step="0.5" placeholder="From" aria-label="Wave height from">
+            <span>to</span>
+            <input type="number" name="wave_max_ft" min="0" max="60" step="0.5" placeholder="To" aria-label="Wave height to">
+          </div>
+          <small>Blank = unknown. One number is fine too.</small>
+        </fieldset>
+
+        <div class="two-up">
+          <label class="field">
+            <span class="field-label">Visibility out of 10</span>
+            <input type="number" name="visibility_score" min="0" max="10" step="0.5" placeholder="e.g. 7.5">
+          </label>
+          <label class="field">
+            <span class="field-label">How many feet could you see?</span>
+            <input type="number" name="visibility_ft" min="0" max="300" step="1" placeholder="Unknown">
+          </label>
+        </div>
+
+        <fieldset class="field">
+          <legend class="field-label">Compared with what you saw, our score was</legend>
+          <div class="segmented">
+            <label><input type="radio" name="prediction_rating" value="" checked><span>Unknown</span></label>
+            <label><input type="radio" name="prediction_rating" value="too_high"><span>Too high</span></label>
+            <label><input type="radio" name="prediction_rating" value="about_right"><span>About right</span></label>
+            <label><input type="radio" name="prediction_rating" value="too_low"><span>Too low</span></label>
+          </div>
+          <small>Too high = the water was worse than our score. Too low = it was better.</small>
+        </fieldset>
+
+        <button type="submit" class="primary">Save rating</button>
+        <p id="form-message" class="form-message" role="status"></p>
+      </form>
+    </section>
+
+    <footer class="fine">
+      Conditions from Open-Meteo and NOAA tide predictions. The score is a hand-tuned
+      0–100 rating, not a distance in feet; real ratings will make it better.
+    </footer>
+  </main>
+
+  <!-- A floating prompt on a spot's page. It tucks itself away while the
+       rating form is on screen, and after a rating is saved. -->
+  <button id="rate-prompt" class="rate-prompt glass" type="button">
+    <span class="rate-prompt-question">Swam here today?</span>
+    <span class="rate-prompt-action">Add a rating</span>
+  </button>
+
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

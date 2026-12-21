@@ -14,12 +14,20 @@ doesn't belong in the code's history.
 """
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 
+from spots import SPOTS
+
 # Path(__file__).parent is the folder this script is in, so the database
 # lands in the same place no matter which folder you run Python from.
-DATABASE_PATH = Path(__file__).parent / "visibility.db"
+#
+# os.environ holds "environment variables": settings you can pass to a
+# program when starting it. Running with VISIBILITY_DB=test.db uses a
+# different file, which is handy for testing without touching real ratings.
+DATABASE_PATH = Path(os.environ.get(
+    "VISIBILITY_DB", Path(__file__).parent / "visibility.db"))
 
 # NULL is SQL's word for "no value". We use it for every "unknown" answer.
 #
@@ -36,6 +44,7 @@ CREATE TABLE IF NOT EXISTS ratings (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     submitted_at      TEXT NOT NULL,     -- when the rating was entered (UTC)
 
+    spot_id           TEXT,              -- matches an id in spots.py
     spot_name         TEXT NOT NULL,
     latitude          REAL NOT NULL,
     longitude         REAL NOT NULL,
@@ -65,7 +74,7 @@ CREATE TABLE IF NOT EXISTS ratings (
 # than taking them from whatever dict is passed in, means only these exact
 # names can ever end up inside the SQL text.
 RATING_COLUMNS = [
-    "submitted_at", "spot_name", "latitude", "longitude", "noaa_station_id",
+    "submitted_at", "spot_id", "spot_name", "latitude", "longitude", "noaa_station_id",
     "observed_at", "sky", "wave_min_ft", "wave_max_ft", "visibility_score",
     "visibility_ft", "prediction_rating", "predicted_score", "scoring_inputs",
     "weather_json", "marine_json", "tides_json",
@@ -78,7 +87,29 @@ def connect():
     # Lets us read a column by name, row["sky"], instead of by position, row[7].
     connection.row_factory = sqlite3.Row
     connection.execute(CREATE_RATINGS_TABLE)
+    add_spot_id_column(connection)
     return connection
+
+
+def add_spot_id_column(connection):
+    """Add the spot_id column to a database made before it existed.
+
+    CREATE TABLE IF NOT EXISTS skips a table that's already there, so it
+    can't add a new column to it. ALTER TABLE can. This kind of one-off
+    upgrade to an existing database is called a "migration".
+    """
+    # PRAGMA table_info lists a table's columns, one row each.
+    columns = [row["name"] for row in connection.execute("PRAGMA table_info(ratings)")]
+    if "spot_id" in columns:
+        return
+    with connection:
+        connection.execute("ALTER TABLE ratings ADD COLUMN spot_id TEXT")
+        # Older ratings only stored the spot's name, so match on that.
+        for spot in SPOTS:
+            connection.execute(
+                "UPDATE ratings SET spot_id = ? WHERE spot_name = ?",
+                (spot["id"], spot["name"]),
+            )
 
 
 def save_rating(rating):
@@ -121,7 +152,7 @@ def list_ratings():
     connection = connect()
     try:
         return connection.execute("""
-            SELECT id, observed_at, spot_name, sky, wave_min_ft, wave_max_ft,
+            SELECT id, observed_at, spot_id, spot_name, sky, wave_min_ft, wave_max_ft,
                    visibility_score, visibility_ft, prediction_rating,
                    predicted_score
             FROM ratings

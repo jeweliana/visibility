@@ -1,18 +1,19 @@
 """
-Step 3: submit a real-life visibility rating from the terminal.
+Real-life visibility ratings: saving them, plus a terminal way to enter them.
 
 Run it with:
     python3 ratings.py         answer a few questions and save a rating
     python3 ratings.py list    show the ratings saved so far
 
-Every question except "when" can be left blank, which means "unknown".
+The website (app.py) saves ratings with the same record_rating() function
+the terminal uses, so a rating is stored the same way however it's entered.
 
-Saving a rating also fetches the conditions for the 3 days before that day
-plus the day itself, works out what our score would have said at that
-time, and saves all of it together. Nothing is saved without a rating.
+Every answer except the spot and the time can be left blank, which means
+"unknown".
 
-This is a stand-in for the web form in step 4. The questions and the
-saving work the same way; only the way people answer will change.
+Saving a rating fetches the conditions for the 3 days before that day plus
+the day itself, works out what our score was at that time, and saves all of
+it together. Nothing is saved without a rating.
 """
 
 import sys
@@ -20,21 +21,96 @@ from datetime import datetime, timedelta, timezone
 
 from clarity_score import build_inputs, score_clarity
 from database import list_ratings, save_rating
-from fetch_spot import LATITUDE, LONGITUDE, NOAA_STATION_ID, SPOT_NAME
 from history import MAX_DAYS_AGO, fetch_history, spot_now
+from spots import SPOTS
 
 UNKNOWN_WORDS = {"", "unknown", "u", "?"}
 
+SKY_CHOICES = {
+    "sunny": "Sunny",
+    "partly_cloudy": "Partly cloudy",
+    "cloudy": "Cloudy",
+    "rainy": "Rainy",
+}
+
+PREDICTION_CHOICES = {
+    "too_high": "Too high (water was worse)",
+    "about_right": "About right",
+    "too_low": "Too low (water was better)",
+}
+
 
 # ---------------------------------------------------------------------------
-# Asking questions. Each ask_* function keeps asking until it gets an
-# answer it can use, then returns it, or None for unknown.
+# Saving (shared by the terminal and the website)
 # ---------------------------------------------------------------------------
 
-def ask_when():
+def check_when(spot, when):
+    """Return a problem with the rating's time as text, or None if it's fine."""
+    now = spot_now(spot)
+    if when > now:
+        return "That time is in the future."
+    if when < now - timedelta(days=MAX_DAYS_AGO):
+        return f"That's too long ago: we can only look up the last {MAX_DAYS_AGO} days."
+    return None
+
+
+def record_rating(spot, when, answers):
+    """Look up the conditions at `when`, score them, and save the rating.
+
+    `answers` is a dict with the user's answers: sky, wave_min_ft,
+    wave_max_ft, visibility_score, visibility_ft, prediction_rating. Any of
+    them can be None (unknown).
+
+    Returns (new rating id, the score_clarity() result for that time).
+    """
+    history = fetch_history(spot, when.date())
+    inputs = build_inputs(history, when)
+    result = score_clarity(inputs)
+
+    rating_id = save_rating({
+        # Stored in UTC so it means the same thing wherever the server is.
+        "submitted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "spot_id": spot["id"],
+        "spot_name": spot["name"],
+        "latitude": spot["latitude"],
+        "longitude": spot["longitude"],
+        "noaa_station_id": spot["noaa_station_id"],
+        "observed_at": when.strftime("%Y-%m-%dT%H:%M"),
+        "sky": answers["sky"],
+        "wave_min_ft": answers["wave_min_ft"],
+        "wave_max_ft": answers["wave_max_ft"],
+        "visibility_score": answers["visibility_score"],
+        "visibility_ft": answers["visibility_ft"],
+        "prediction_rating": answers["prediction_rating"],
+        "predicted_score": result["score"],
+        "scoring_inputs": inputs,
+        "weather_json": history["weather"],
+        "marine_json": history["marine"],
+        "tides_json": history["tides"],
+    })
+    return rating_id, result
+
+
+# ---------------------------------------------------------------------------
+# Asking questions in the terminal. Each ask_* function keeps asking until it
+# gets an answer it can use, then returns it, or None for unknown.
+# ---------------------------------------------------------------------------
+
+def ask_spot():
+    """Pick a spot by number. This one can't be unknown."""
+    print("Which spot?")
+    for number, spot in enumerate(SPOTS, start=1):
+        print(f"  {number}. {spot['name']}")
+    while True:
+        answer = input("  Number: ").strip()
+        if answer.isdigit() and 1 <= int(answer) <= len(SPOTS):
+            return SPOTS[int(answer) - 1]
+        print(f"  Please enter 1 to {len(SPOTS)}.")
+
+
+def ask_when(spot):
     """When were they in the water? Blank means right now."""
-    now = spot_now()
-    oldest = now - timedelta(days=MAX_DAYS_AGO)
+    now = spot_now(spot)
     while True:
         answer = input(f"When were you in the water? (YYYY-MM-DD HH:MM, "
                        f"spot's local time, blank = now {now:%Y-%m-%d %H:%M}): ")
@@ -48,11 +124,9 @@ def ask_when():
         except ValueError:
             print("  Please use the form 2026-12-21 09:30.")
             continue
-        if when > now:
-            print("  That's in the future.")
-        elif when < oldest:
-            print(f"  That's too long ago: we can only look up the last "
-                  f"{MAX_DAYS_AGO} days.")
+        problem = check_when(spot, when)
+        if problem:
+            print(f"  {problem}")
         else:
             return when
 
@@ -109,59 +183,34 @@ def ask_wave_range():
 
 
 # ---------------------------------------------------------------------------
-# Submitting and listing
+# Terminal commands
 # ---------------------------------------------------------------------------
 
 def submit_rating():
-    print(f"Rate the water at {SPOT_NAME}. Leave anything blank if unsure.\n")
+    print("Rate the water. Leave anything blank if unsure.\n")
 
-    when = ask_when()
-    sky = ask_choice("What was the sky like?", {
-        "sunny": "Sunny",
-        "partly_cloudy": "Partly cloudy",
-        "cloudy": "Cloudy",
-        "rainy": "Rainy",
-    })
+    spot = ask_spot()
+    when = ask_when(spot)
+    sky = ask_choice("What was the sky like?", SKY_CHOICES)
     wave_min, wave_max = ask_wave_range()
     visibility_score = ask_number("Visibility out of 10, e.g. 7.5", 0, 10)
     visibility_ft = ask_number("How many feet could you see?", 0, 300)
+    prediction_rating = ask_choice(
+        "Compared with what you saw, our score was:", PREDICTION_CHOICES)
 
-    # Only now do we show our prediction. If people saw it first, it might
-    # nudge what they report about the water, and we want their own view.
-    print("\nLooking up the conditions for that time...")
-    history = fetch_history(when.date())
-    inputs = build_inputs(history, when)
-    result = score_clarity(inputs)
-    print(f"Our score for {when:%Y-%m-%d %H:%M} was "
-          f"{result['score']} / 100 ({result['label']}).\n")
-
-    prediction_rating = ask_choice("Compared with what you saw, our score was:", {
-        "too_high": "Too high (water was worse)",
-        "about_right": "About right",
-        "too_low": "Too low (water was better)",
-    })
-
-    rating_id = save_rating({
-        # Stored in UTC so it means the same thing wherever the server is.
-        "submitted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "spot_name": SPOT_NAME,
-        "latitude": LATITUDE,
-        "longitude": LONGITUDE,
-        "noaa_station_id": NOAA_STATION_ID,
-        "observed_at": when.strftime("%Y-%m-%dT%H:%M"),
+    # All questions are answered before we look anything up, so the slow
+    # part (calling the APIs) happens once, at the end.
+    print("\nLooking up the conditions for that time and saving...")
+    rating_id, result = record_rating(spot, when, {
         "sky": sky,
         "wave_min_ft": wave_min,
         "wave_max_ft": wave_max,
         "visibility_score": visibility_score,
         "visibility_ft": visibility_ft,
         "prediction_rating": prediction_rating,
-        "predicted_score": result["score"],
-        "scoring_inputs": inputs,
-        "weather_json": history["weather"],
-        "marine_json": history["marine"],
-        "tides_json": history["tides"],
     })
-    print(f"\nSaved rating #{rating_id}. Thank you!")
+    print(f"Saved rating #{rating_id}. Our score for {when:%Y-%m-%d %H:%M} "
+          f"was {result['score']} / 100 ({result['label']}). Thank you!")
 
 
 def show(value, unit=""):
