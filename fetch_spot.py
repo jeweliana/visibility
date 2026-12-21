@@ -30,7 +30,7 @@ TIMEOUT_SECONDS = 20
 
 
 def fetch_weather():
-    """Get current weather plus hourly rain for the past 2 days."""
+    """Get current weather plus hourly rain for the past 3 days."""
     url = "https://api.open-meteo.com/v1/forecast"
     params = {
         "latitude": LATITUDE,
@@ -39,7 +39,7 @@ def fetch_weather():
         "current": "temperature_2m,wind_speed_10m,wind_direction_10m,"
                    "wind_gusts_10m,cloud_cover,precipitation",
         # Rain that already fell matters for clarity: runoff carries dirt into
-        # the water. So we also ask for hourly rain, going 2 days back.
+        # the water. So we also ask for hourly rain, going 3 days back.
         "hourly": "precipitation",
         "past_days": 3,
         "forecast_days": 1,
@@ -120,7 +120,7 @@ def print_weather(weather):
     print(f"  Cloud cover:   {current['cloud_cover']} {units['cloud_cover']}")
     print(f"  Rain now:      {current['precipitation']} {units['precipitation']}")
 
-    # The hourly list covers the past 2 days plus all of today, including
+    # The hourly list covers the past 3 days plus all of today, including
     # hours that haven't happened yet. The times are text like
     # "2026-12-21T08:00", so comparing them as strings works: we keep only
     # the hours at or before the current time.
@@ -130,7 +130,7 @@ def print_weather(weather):
         for time, amount in zip(hourly["time"], hourly["precipitation"])
         if time <= current["time"] and amount is not None
     ]
-    print(f"  Rain, last ~48h: {sum(past_rain):.2f} inch")
+    print(f"  Rain, last ~72h: {sum(past_rain):.2f} inch")
 
 
 def print_marine(marine):
