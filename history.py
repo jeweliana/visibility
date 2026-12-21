@@ -13,6 +13,7 @@ zone attached (Python calls these "naive" datetimes). Keeping one zone
 everywhere means times from different APIs can be compared directly.
 """
 
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -63,8 +64,15 @@ def get_open_meteo(url, params):
     When Open-Meteo rejects a request (for example, a date too far back),
     it sends {"error": true, "reason": "..."}. We show that reason, because
     a bare "400 Bad Request" doesn't tell you what went wrong.
+    If it says we're sending too much (status 429), we wait and retry.
     """
-    response = requests.get(url, params=params, timeout=TIMEOUT_SECONDS)
+    # Status 429 means "too many requests, slow down". It's temporary, so
+    # wait a little and try again (2 seconds, then 4) before giving up.
+    for wait_seconds in (2, 4, None):
+        response = requests.get(url, params=params, timeout=TIMEOUT_SECONDS)
+        if response.status_code != 429 or wait_seconds is None:
+            break
+        time.sleep(wait_seconds)
     data = response.json()
     if response.status_code != 200:
         raise RuntimeError(f"Open-Meteo error: {data.get('reason', data)}")

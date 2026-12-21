@@ -9,6 +9,10 @@
 // Which view shows is decided by the address's "hash", the part after #:
 // /#lanikai opens Lanikai, plain / shows the map. Using the hash means the
 // browser's back button, refreshing, and sharing a link all just work.
+//
+// The scores come from data files (data/spots.json and data/spots/<id>.json)
+// that build_site.py writes and a GitHub Action refreshes every hour. The
+// page itself never calls the weather APIs.
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -68,6 +72,18 @@ function hourlyLabels(times, width) {
   });
 }
 
+// The current date and time at a spot, as text like "2026-12-21T09:30",
+// whatever time zone the person's own device is in. Intl.DateTimeFormat
+// can show a time in any named zone, e.g. "Pacific/Honolulu".
+function spotNow(timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const part = (type) => parts.find((p) => p.type === type).value;
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
 // Simple line icons, drawn as SVG paths. These are fixed strings written
 // here, not data from the server, so setting them as HTML is safe.
 const ICONS = {
@@ -109,19 +125,36 @@ function directionDial(fromDegrees, caption) {
 // The map
 // ---------------------------------------------------------------------------
 
-const map = L.map("map", { zoomControl: false }).setView([21.47, -157.98], 10);
+// zoomSnap 0.25 lets the map stop between whole zoom levels, so "fit all
+// the spots" can fill a phone screen more snugly.
+const map = L.map("map", { zoomControl: false, zoomSnap: 0.25 }).setView([21.47, -157.98], 10);
 L.control.zoom({ position: "bottomright" }).addTo(map);
 
 // Satellite pictures ("tiles") from Esri. For a water-clarity app it's the
 // right backdrop: you can see the reefs and the color of the water. Esri
-// asks to be credited on the map. style.css darkens them a little so the
-// glass and text stand out.
+// asks to be credited on the map. style.css softens them a little to fit
+// the light, coastal look.
 L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
   maxZoom: 18,
   attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics",
 }).addTo(map);
 
-let spots = [];          // every spot, from GET /api/spots
+// A pale aqua "wash" over the satellite pictures, so the deep navy ocean
+// reads as a lighter lagoon blue. Leaflet stacks its layers in "panes":
+// map pictures at level 200, markers at 600. We make our own pane at 250,
+// so the wash lands above the pictures but under the bubbles, and fill it
+// with one rectangle covering the whole world. style.css blends that pane
+// with "screen", which lightens dark colours a lot and light ones little.
+map.createPane("wash").style.zIndex = 250;
+L.rectangle([[-85, -180], [85, 180]], {
+  pane: "wash",
+  stroke: false,
+  fillColor: "#6fc2d0",
+  fillOpacity: 0.45,
+  interactive: false, // clicks go straight through to the map
+}).addTo(map);
+
+let spots = [];          // every spot, from data/spots.json
 const markers = {};      // spot id -> its Leaflet marker
 let currentForecast = null;
 
@@ -143,29 +176,69 @@ function bubbleIcon(spot, index) {
 
   return L.divIcon({
     html: bubble,
-    className: "bubble-icon",
+    // label-left flips the bubble so the name sits left of the circle
+    // (set per spot in spots.py, for spots with a close neighbour).
+    className: spot.label_side === "left" ? "bubble-icon label-left" : "bubble-icon",
     iconSize: null,        // size comes from the CSS
     iconAnchor: [24, 24],  // the center of the score circle sits on the spot
   });
 }
 
+// Some spots are only a few miles apart, so when the map is zoomed out
+// their score circles land on top of each other. This pushes any two
+// circles that are closer than MIN_GAP pixels apart, each by half of what's
+// missing, along the line between them. It's one simple pass, not a full
+// layout solver: fine for a handful of spots. The nudge uses the CSS
+// "translate" property, which adds to the position Leaflet sets with
+// "transform" instead of replacing it.
+const MIN_GAP = 46; // pixels; a score circle is 40px plus its white ring
+function declutter() {
+  const points = Object.values(markers).map((marker) => {
+    marker.getElement().style.translate = "";
+    return { marker, at: map.latLngToLayerPoint(marker.getLatLng()), dx: 0, dy: 0 };
+  });
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const a = points[i], b = points[j];
+      let x = b.at.x - a.at.x, y = b.at.y - a.at.y;
+      const distance = Math.hypot(x, y) || 1;
+      if (distance >= MIN_GAP) continue;
+      const push = (MIN_GAP - distance) / 2;
+      x /= distance; y /= distance; // turn into a direction of length 1
+      a.dx -= x * push; a.dy -= y * push;
+      b.dx += x * push; b.dy += y * push;
+    }
+  }
+  for (const point of points) {
+    if (point.dx || point.dy) {
+      point.marker.getElement().style.translate = `${point.dx}px ${point.dy}px`;
+    }
+  }
+}
+
+// Tags the map "zoomed-out" when the whole island is in view. style.css
+// uses it on phones to hide the name tags, which don't fit side by side at
+// that size; zoom in a step and the names come back.
+const NAMES_FROM_ZOOM = 10.5;
+function markZoom() {
+  document.getElementById("map").classList.toggle("zoomed-out", map.getZoom() < NAMES_FROM_ZOOM);
+}
+
 async function loadSpots() {
   const status = document.getElementById("map-status");
   try {
-    // The first load can take a few seconds: the server is calling the
-    // weather, marine and tide APIs for every spot.
-    const response = await fetch("/api/spots");
+    // The address has no "/" at the start, so it's relative to the page:
+    // it works at jeweliana.github.io/visibility/ and on your own computer.
+    // cache: "no-cache" asks the browser to check for a newer copy, so you
+    // see the latest hourly scores.
+    const response = await fetch("data/spots.json", { cache: "no-cache" });
     if (!response.ok) throw new Error(`server said ${response.status}`);
     spots = await response.json();
   } catch (error) {
-    // A 404 here, or no answer at all, almost always means the page was
-    // opened some other way (like VS Code's Live Server), or another program
-    // answered instead of our FastAPI server, the only thing that knows
-    // /api/spots.
-    status.textContent =
-      `Couldn't load conditions (${error.message}). Is the Visibility server running? ` +
-      "In a terminal: .venv/bin/uvicorn app:app --reload --port 8040, " +
-      "then open http://127.0.0.1:8040";
+    // Usually means the page was opened straight from the static/ folder
+    // (e.g. with VS Code's Live Server), where there are no data files.
+    // build_site.py makes them; see CLAUDE.md for how to preview.
+    status.textContent = `Couldn't load conditions (${error.message}).`;
     return;
   }
 
@@ -181,12 +254,29 @@ async function loadSpots() {
     markers[spot.id] = marker;
   });
 
+  // Re-check for overlapping bubbles whenever the zoom changes.
+  map.on("zoomend", declutter);
+  declutter();
+  map.on("zoomend", markZoom);
+  markZoom();
+
   status.hidden = true;
+  fitAllSpots(false); // fit the screen, phone or desktop
   showView();
 }
 
-function allSpotsBounds() {
-  return L.latLngBounds(spots.map((spot) => [spot.latitude, spot.longitude]));
+// Zoom the map so every spot's bubble fits on screen, leaving room at the
+// top and bottom for the title and the color key. On wide screens the
+// names stick out to the right of each spot, so leave more room there; on
+// phones the bubbles are compact (see style.css), so they need less.
+function fitAllSpots(animate) {
+  const bounds = L.latLngBounds(spots.map((spot) => [spot.latitude, spot.longitude]));
+  const narrow = window.innerWidth <= 560;
+  const room = narrow
+    ? { paddingTopLeft: [40, 130], paddingBottomRight: [60, 170] }
+    : { paddingTopLeft: [50, 120], paddingBottomRight: [190, 150] };
+  if (animate && !REDUCE_MOTION) map.flyToBounds(bounds, { ...room, duration: 0.9 });
+  else map.fitBounds(bounds, { ...room, animate: false });
 }
 
 // People can ask their device for less motion. For them, the map jumps
@@ -261,9 +351,9 @@ async function openSpot(spot) {
 
   let forecast;
   try {
-    const response = await fetch(`/api/spots/${encodeURIComponent(spot.id)}`);
+    const response = await fetch(`data/spots/${encodeURIComponent(spot.id)}.json`, { cache: "no-cache" });
+    if (!response.ok) throw new Error(`server said ${response.status}`);
     forecast = await response.json();
-    if (!response.ok) throw new Error(forecast.detail || `server said ${response.status}`);
   } catch (error) {
     document.getElementById("hero-summary").textContent = `Couldn't load this spot (${error.message}).`;
     return;
@@ -286,8 +376,7 @@ function closeSpot() {
   }
   window.scrollTo({ top: 0 });
   followMapResize(() => {
-    if (REDUCE_MOTION) map.fitBounds(allSpotsBounds(), { padding: [90, 90], animate: false });
-    else map.flyToBounds(allSpotsBounds(), { padding: [90, 90], duration: 0.9 });
+    fitAllSpots(true);
   });
 }
 
@@ -328,9 +417,13 @@ function renderSpot(forecast) {
   document.getElementById("hero-summary").textContent =
     biggest.points < 5 ? "Nothing is doing much to cloud the water right now."
                        : SUMMARY_FOR_FACTOR[biggest.factor];
+  // The scores are worked out once an hour, so say how fresh they are, and
+  // warn if the hourly update seems to have stopped.
+  const hoursOld = (parseTime(spotNow(forecast.spot.timezone)) - parseTime(now.time)) / 3600000;
   document.getElementById("hero-updated").textContent =
-    `As of ${clockText(parseTime(now.time))} local time. ` +
-    "The score is relative, not a distance in feet.";
+    `As of ${clockText(parseTime(now.time))} local time` +
+    (hoursOld >= 3 ? ` (${Math.floor(hoursOld)} hours ago; updates may be paused)` : "") +
+    ". The score is relative, not a distance in feet.";
 
   renderScoreChart(forecast);
   renderFactors(forecast);
@@ -625,59 +718,105 @@ function numberOrNull(name) {
   return value === null ? null : Number(value);
 }
 
+// Ratings go to a Google Form (set up in config.js), which adds each one
+// as a row in a Google Sheet. Later, a script on your computer will read
+// the Sheet and fetch the 3 days of conditions for each rating, so the form
+// only needs the answers, the spot, and the time.
+
+// Check the answers in the browser, since there's no server of ours to do
+// it. Returns a problem as text, or null if everything's fine.
+function checkRating(rating) {
+  const now = spotNow(currentForecast.spot.timezone);
+  if (rating.observed_at > now) return "That time is in the future.";
+  const daysAgo = (parseTime(now) - parseTime(rating.observed_at)) / 86400000;
+  if (daysAgo > 90) return "That's too long ago: ratings are for the last 90 days.";
+  for (const [name, low, high] of [["wave_min_ft", 0, 60], ["wave_max_ft", 0, 60],
+                                   ["visibility_score", 0, 10], ["visibility_ft", 0, 300]]) {
+    const value = rating[name];
+    if (value !== null && (Number.isNaN(value) || value < low || value > high)) {
+      return `Please check the numbers (${name.replaceAll("_", " ")} should be ${low} to ${high}).`;
+    }
+  }
+  if (rating.wave_min_ft !== null && rating.wave_max_ft !== null && rating.wave_min_ft > rating.wave_max_ft) {
+    return "The smaller wave height should come first.";
+  }
+  return null;
+}
+
 form.addEventListener("submit", async (event) => {
   // By default a form reloads the page when sent. We send it ourselves
   // with fetch() instead, so stop that.
   event.preventDefault();
   if (!currentForecast) return;
 
+  if (!RATING_FORM.action) {
+    formMessage.textContent = "Ratings aren't switched on yet (the Google Form isn't set up).";
+    return;
+  }
+
+  // A hidden "honeypot" box that people never see, so never fill in. Spam
+  // bots fill in every box they find, so if it has anything in it we act
+  // as if we saved, and quietly don't.
+  if (form.elements.website.value) {
+    form.reset();
+    formMessage.textContent = "Saved, thank you!";
+    return;
+  }
+
+  let waveMin = numberOrNull("wave_min_ft");
+  let waveMax = numberOrNull("wave_max_ft");
+  // If only one wave number was given, treat it as an exact height.
+  waveMin ??= waveMax;
+  waveMax ??= waveMin;
+
   const rating = {
     spot_id: currentForecast.spot.id,
-    observed_at: valueOrNull("observed_at"),
+    observed_at: valueOrNull("observed_at") || spotNow(currentForecast.spot.timezone),
     sky: valueOrNull("sky"),
-    wave_min_ft: numberOrNull("wave_min_ft"),
-    wave_max_ft: numberOrNull("wave_max_ft"),
+    wave_min_ft: waveMin,
+    wave_max_ft: waveMax,
     visibility_score: numberOrNull("visibility_score"),
     visibility_ft: numberOrNull("visibility_ft"),
     prediction_rating: valueOrNull("prediction_rating"),
+    // The score this person was looking at when they rated, and its time.
+    shown_score: currentForecast.now.score,
+    shown_score_time: currentForecast.now.time,
   };
+
+  const problem = checkRating(rating);
+  if (problem) {
+    formMessage.textContent = `Not saved: ${problem}`;
+    return;
+  }
+
+  // Google Forms takes answers as "entry.123=value" pairs, the way a
+  // normal web form sends them. Unknown answers are simply left out.
+  const body = new URLSearchParams();
+  for (const [name, value] of Object.entries(rating)) {
+    if (value !== null && RATING_FORM.fields[name]) {
+      body.append(RATING_FORM.fields[name], value);
+    }
+  }
 
   const button = form.querySelector("button");
   button.disabled = true; // stop double-clicks saving twice
-  formMessage.textContent = "Looking up the conditions for that time and saving…";
+  formMessage.textContent = "Saving…";
 
   try {
-    const response = await fetch("/api/ratings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(rating), // the object as JSON text
-    });
-    const answer = await response.json();
-    if (!response.ok) {
-      formMessage.textContent = `Not saved: ${describeError(answer)}`;
-      return;
-    }
+    // mode: "no-cors" lets us send to Google's site from ours. The catch:
+    // the browser then hides Google's reply from us, so we can tell the
+    // request went out, but not read whether Google accepted it. A failed
+    // connection still shows up as an error, below.
+    await fetch(RATING_FORM.action, { method: "POST", mode: "no-cors", body });
     form.reset();
     ratePrompt.classList.add("done"); // they've rated; stop asking
-    formMessage.textContent =
-      `Saved, thank you! Our score for ${dayHourText(parseTime(answer.observed_at))} ` +
-      `was ${answer.score} (${answer.label}).`;
+    formMessage.textContent = "Saved, thank you!";
   } catch (error) {
-    formMessage.textContent = `Not saved: couldn't reach the server (${error.message}).`;
+    formMessage.textContent = `Not saved: couldn't connect (${error.message}). Please try again.`;
   } finally {
     // "finally" runs whether saving worked or not.
     button.disabled = false;
   }
 });
-
-// FastAPI's error replies come in two shapes: a sentence, from our own
-// checks in app.py, or a list of problems, from the RatingIn model.
-function describeError(answer) {
-  if (typeof answer.detail === "string") return answer.detail;
-  if (Array.isArray(answer.detail)) {
-    return answer.detail.map((problem) => `${problem.loc.at(-1)}: ${problem.msg}`).join("; ");
-  }
-  return "something went wrong.";
-}
 
 loadSpots();

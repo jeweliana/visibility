@@ -1,0 +1,67 @@
+# A GitHub Action: a job GitHub runs for us on its own computers.
+#
+# This one rebuilds the website with fresh scores (build_site.py) and
+# publishes it to GitHub Pages. It runs:
+#   - every hour (the "schedule"),
+#   - whenever something is pushed to main,
+#   - and whenever you press "Run workflow" on the repo's Actions tab.
+#
+# Note: GitHub pauses scheduled Actions in a public repo after 60 days with
+# no new commits. If the scores stop updating, the Actions tab has a button
+# to turn it back on.
+
+name: Publish site
+
+on:
+  schedule:
+    # "cron" timing: minute 7 of every hour (UTC). GitHub sometimes starts
+    # scheduled jobs a little late when it's busy.
+    - cron: "7 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# What this job is allowed to do: read the code, and publish to Pages.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# If a new run starts while one is still going, keep only the newest.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Build the site with fresh scores
+        run: python build_site.py
+
+      - name: Hand the site to GitHub Pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -5,8 +5,9 @@ Run it with:
     python3 ratings.py         answer a few questions and save a rating
     python3 ratings.py list    show the ratings saved so far
 
-The website (app.py) saves ratings with the same record_rating() function
-the terminal uses, so a rating is stored the same way however it's entered.
+Ratings from the website go to a Google Form instead (see static/config.js).
+This script is for entering ratings on your own computer, into the local
+SQLite database.
 
 Every answer except the spot and the time can be left blank, which means
 "unknown".

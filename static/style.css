@@ -1,38 +1,46 @@
 /* ==========================================================================
    Visibility: styles
 
-   The look: dark, with "frosted glass" panels. Glass is a see-through
-   background plus backdrop-filter: blur(...), which blurs whatever is
-   behind the panel (the map, or the glowing background). That's the effect
-   Apple uses in its own apps.
+   The look: light and coastal (sand, seafoam, sky, coral) with "frosted
+   glass" panels. Glass is a see-through background plus
+   backdrop-filter: blur(...), which blurs whatever is behind the panel
+   (the map, or the soft colored glow of the background). That's the
+   effect Apple uses in its own apps.
 
-   Colors are kept as named "custom properties" (the --name: value lines
-   below) so each one is defined once and used by name everywhere else.
+   Every color is a named "custom property" (the --name: value lines
+   below), defined once here and used by name everywhere else. To change
+   the look, change these.
    ========================================================================== */
 
 :root {
-  color-scheme: dark; /* dark scrollbars, date pickers, etc. */
+  color-scheme: light; /* light scrollbars, date pickers, etc. */
 
-  --bg: #060b14;
-  --text: #f2f5f8;
-  --text-2: rgba(235, 240, 245, 0.64);
-  --text-3: rgba(235, 240, 245, 0.44);
+  --bg: #f5efe4;                          /* warm sand */
+  --text: #123047;                        /* deep ocean navy */
+  --text-2: rgba(18, 48, 71, 0.76);
+  --text-3: rgba(18, 48, 71, 0.66);       /* the faintest text that's still easy to read */
 
-  --glass: rgba(22, 28, 38, 0.55);
-  --glass-strong: rgba(16, 21, 30, 0.82);
-  --glass-border: rgba(255, 255, 255, 0.1);
-  --blur: blur(28px) saturate(170%);
+  --glass: rgba(255, 255, 255, 0.58);
+  --glass-strong: rgba(255, 255, 255, 0.8);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --blur: blur(28px) saturate(160%);
+  --shadow: 0 12px 40px rgba(31, 72, 96, 0.14);
 
-  /* Status colors for the score: green, yellow, red. These three are
-     chosen to stay clear on a dark background, and they always appear
-     with a word (Good, Fair, Poor), never on their own. */
-  --good: #0aac23;
-  --warning: #fbb315;
-  --critical: #dc3c3d;
-  --none: #8a8f98;
+  --line: rgba(18, 48, 71, 0.1);          /* gridlines, table rules */
+  --fill-subtle: rgba(18, 48, 71, 0.05);  /* input boxes, empty meters */
+  --fill-selected: #ffffff;               /* the chosen segment */
 
-  /* The color for chart lines and bars. */
-  --series: #338ced;
+  /* Score colors: green, yellow, red, in soft coastal shades. Each has a
+     pastel "fill" for circles, bars and pills, and a deeper "ink" for
+     the big score number, because pastel text on a light background is
+     hard to read. They always appear with a word (Good, Fair, Poor). */
+  --good: #4cc495;      --good-ink: #12805a;       /* seafoam */
+  --warning: #f6c453;   --warning-ink: #9a6400;    /* sunshine */
+  --critical: #f08a7e;  --critical-ink: #bf3d36;   /* coral */
+  --none: #b4bec7;      --none-ink: #5d6b77;
+
+  /* The color for chart lines and bars: lagoon blue. */
+  --series: #2386b3;
 
   --radius: 26px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1); /* fast start, gentle finish */
@@ -53,10 +61,11 @@ body {
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  /* A deep ocean glow behind everything, for the glass to blur. */
+  /* Soft seafoam, sky and peach glows on sand, for the glass to blur. */
   background:
-    radial-gradient(1100px 700px at 15% 100%, rgba(14, 104, 150, 0.35), transparent 60%),
-    radial-gradient(900px 600px at 95% 55%, rgba(36, 64, 160, 0.3), transparent 60%),
+    radial-gradient(900px 600px at 0% 45%, rgba(150, 222, 206, 0.55), transparent 65%),
+    radial-gradient(900px 650px at 100% 35%, rgba(170, 212, 242, 0.6), transparent 65%),
+    radial-gradient(1000px 600px at 50% 105%, rgba(253, 205, 180, 0.5), transparent 65%),
     var(--bg);
   background-attachment: fixed;
 }
@@ -72,14 +81,14 @@ body {
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
   border: 1px solid var(--glass-border);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 /* Each tone sets --tone, and anything inside uses var(--tone). */
-.tone-good, [data-tone="good"] { --tone: var(--good); }
-.tone-warning, [data-tone="warning"] { --tone: var(--warning); }
-.tone-critical, [data-tone="critical"] { --tone: var(--critical); }
-.tone-none { --tone: var(--none); }
+.tone-good, [data-tone="good"] { --tone: var(--good); --tone-ink: var(--good-ink); }
+.tone-warning, [data-tone="warning"] { --tone: var(--warning); --tone-ink: var(--warning-ink); }
+.tone-critical, [data-tone="critical"] { --tone: var(--critical); --tone-ink: var(--critical-ink); }
+.tone-none { --tone: var(--none); --tone-ink: var(--none-ink); }
 
 /* ==========================================================================
    The map, and how it shrinks
@@ -102,42 +111,40 @@ body {
   height: var(--map-height-spot);
 }
 
-/* On a spot's page, fade the bottom of the map into the background
-   instead of ending on a hard edge. pointer-events: none lets clicks pass
-   through the fade to the map. */
-#map-wrap::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 40%;
-  z-index: 500;
-  pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--bg));
-  opacity: 0;
-  transition: opacity 0.7s var(--ease);
-}
-
-.view-spot #map-wrap::after {
-  opacity: 1;
+/* On a spot's page, fade the bottom of the map away instead of ending on
+   a hard edge. A "mask" sets how see-through each part of an element is:
+   solid (black) at the top, fully see-through (transparent) at the bottom,
+   so the map melts into whatever page background is behind it. */
+.view-spot #map-wrap {
+  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
 }
 
 #map {
   width: 100%;
   height: 100%;
-  background: #0b0f16;
+  /* The satellite ocean's own navy. At in-between zoom levels the map
+     pictures can leave hairline gaps; in this color they disappear (and
+     the aqua wash lightens it like the rest of the ocean). */
+  background: #11283f;
 }
 
-/* Dim and slightly desaturate the satellite pictures, so the glass panels
-   and white text on top of them stay easy to read. */
+/* Brighten the satellite pictures a touch and soften their contrast, so
+   the water reads as lagoon blue and fits the light, coastal look. */
 .leaflet-tile-pane {
-  filter: brightness(0.72) saturate(0.9);
+  filter: brightness(1.06) saturate(1.12) contrast(0.92);
+}
+
+/* The aqua wash (made in app.js) lightens the pictures under it rather
+   than painting over them. pointer-events: none lets drags reach the map. */
+.leaflet-wash-pane {
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
 
 /* Leaflet's own controls, restyled to match. */
 .leaflet-control-attribution {
-  background: rgba(8, 12, 18, 0.6) !important;
+  background: rgba(255, 255, 255, 0.7) !important;
   color: var(--text-3) !important;
   font-size: 10px !important;
 }
@@ -160,7 +167,10 @@ body {
   border-bottom-color: var(--glass-border) !important;
 }
 
-.view-spot .leaflet-control-zoom {
+/* On a spot's page the cards would cover the map's credit line, and it
+   would show through the glass, so it moves into the page footer. */
+.view-spot .leaflet-control-zoom,
+.view-spot .leaflet-control-attribution {
   display: none;
 }
 
@@ -185,15 +195,27 @@ body {
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
   border: 1px solid var(--glass-border);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow);
   /* Gently bob up and down, "hovering" over the spot. */
   animation: float 5s ease-in-out infinite;
   transition: transform 0.3s var(--ease), opacity 0.4s;
+  --shift: 0px; /* how far to slide sideways; see .label-left below */
+  transform: translateX(var(--shift));
 }
 
 .leaflet-marker-icon:hover .bubble,
 .leaflet-marker-icon:focus-visible .bubble {
-  transform: scale(1.07);
+  transform: translateX(var(--shift)) scale(1.07);
+}
+
+/* Name on the left: reverse the order of circle and name, then slide the
+   whole bubble left by (its width - 48px), so the circle still sits on
+   the spot. In translateX, a % means "% of this element's own width". */
+.label-left .bubble {
+  --shift: calc(-100% + 48px);
+  flex-direction: row-reverse;
+  padding: 4px 4px 4px 16px;
+  text-align: right;
 }
 
 .leaflet-marker-icon:focus-visible {
@@ -213,14 +235,9 @@ body {
   border-radius: 50%;
   font-size: 16px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text); /* navy reads clearly on all three pastels */
   background: var(--tone);
-  box-shadow: 0 0 22px color-mix(in srgb, var(--tone) 70%, transparent);
-}
-
-/* Dark text on yellow, which white text would be hard to read on. */
-.tone-warning .bubble-score {
-  color: #1d1400;
+  box-shadow: 0 0 0 2px #ffffff, 0 4px 18px color-mix(in srgb, var(--tone) 70%, transparent);
 }
 
 /* A soft ring that keeps pulsing outward from the score. */
@@ -257,7 +274,7 @@ body {
 
 .view-spot .bubble.selected {
   opacity: 1;
-  transform: scale(1.08);
+  transform: translateX(var(--shift)) scale(1.08);
 }
 
 @keyframes float {
@@ -477,7 +494,7 @@ footer.fine {
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: -0.055em;
-  color: var(--tone, var(--text));
+  color: var(--tone-ink, var(--text));
 }
 
 .hero-out-of {
@@ -495,7 +512,7 @@ footer.fine {
   border-radius: 999px;
   font-size: 15px;
   font-weight: 600;
-  background: color-mix(in srgb, var(--tone, var(--none)) 20%, transparent);
+  background: color-mix(in srgb, var(--tone, var(--none)) 30%, transparent);
 }
 
 .dot {
@@ -510,7 +527,7 @@ footer.fine {
   margin: 20px 0 16px;
   border-radius: 999px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--fill-subtle);
 }
 
 .meter > div {
@@ -554,7 +571,7 @@ footer.fine {
   height: 5px;
   border-radius: 999px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--fill-subtle);
 }
 
 .impact-bar span {
@@ -620,8 +637,8 @@ footer.fine {
 }
 
 .dial-ring {
-  fill: rgba(255, 255, 255, 0.05);
-  stroke: rgba(255, 255, 255, 0.16);
+  fill: var(--fill-subtle);
+  stroke: var(--line);
 }
 
 .dial-n {
@@ -661,7 +678,7 @@ footer.fine {
 }
 
 .chart .grid {
-  stroke: rgba(255, 255, 255, 0.07);
+  stroke: var(--line);
 }
 
 .chart .tick {
@@ -685,11 +702,11 @@ footer.fine {
 }
 
 .chart .crosshair {
-  stroke: rgba(255, 255, 255, 0.4);
+  stroke: rgba(18, 48, 71, 0.35);
 }
 
 .chart .marker {
-  stroke: #0e141d;
+  stroke: #ffffff;
   stroke-width: 2;
 }
 
@@ -709,8 +726,9 @@ footer.fine {
   font-weight: 500;
   white-space: nowrap;
   pointer-events: none;
-  background: rgba(8, 12, 18, 0.88);
-  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 20px rgba(31, 72, 96, 0.16);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
@@ -738,7 +756,7 @@ footer.fine {
 .table-view td {
   padding: 4px 0;
   text-align: left;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--line);
 }
 
 .table-view th {
@@ -750,6 +768,22 @@ footer.fine {
 
 #rating-form {
   margin-top: 18px;
+}
+
+/* When the page scrolls to the rating card, stop short of the top so the
+   floating "All spots" button doesn't cover its title. */
+#rate {
+  scroll-margin-top: 76px;
+}
+
+/* Moved off screen rather than display: none, because some bots skip
+   boxes they can tell are hidden. */
+.honeypot {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 
 .field {
@@ -783,8 +817,8 @@ input[type="datetime-local"] {
   font: inherit;
   font-size: 15px;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--line);
   border-radius: 12px;
   outline: none;
   transition: border-color 0.2s, background 0.2s;
@@ -792,7 +826,7 @@ input[type="datetime-local"] {
 
 input:focus {
   border-color: var(--series);
-  background: rgba(255, 255, 255, 0.09);
+  background: #ffffff;
 }
 
 input::placeholder {
@@ -824,13 +858,20 @@ input::placeholder {
   gap: 3px;
   padding: 3px;
   border-radius: 13px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--glass-border);
+  background: var(--fill-subtle);
+  border: 1px solid var(--line);
 }
 
 .segmented label {
   position: relative;
   flex: 1 1 auto;
+}
+
+/* Four choices sit better as two rows of two than as three and one. */
+@media (max-width: 560px) {
+  .segmented.two-by-two label {
+    flex-basis: calc(50% - 2px);
+  }
 }
 
 .segmented input {
@@ -853,8 +894,9 @@ input::placeholder {
 
 .segmented input:checked + span {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.16);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  font-weight: 600;
+  background: var(--fill-selected);
+  box-shadow: 0 1px 4px rgba(31, 72, 96, 0.18);
 }
 
 .segmented input:focus-visible + span {
@@ -867,7 +909,7 @@ button.primary {
   font: inherit;
   font-size: 16px;
   font-weight: 600;
-  color: #0a0f18;
+  color: #ffffff;
   background: var(--text);
   border: none;
   border-radius: 999px;
@@ -921,12 +963,12 @@ button.primary:disabled {
   border-radius: 999px;
   font-size: 14px;
   font-weight: 600;
-  color: #0a0f18;
+  color: #ffffff;
   background: var(--text);
 }
 
 .rate-prompt:hover .rate-prompt-action {
-  background: #ffffff;
+  background: #0b2233;
 }
 
 /* Out of the way: on the map view, while the form is showing, and after
@@ -944,6 +986,58 @@ button.primary:disabled {
    ========================================================================== */
 
 @media (max-width: 560px) {
+  /* Compact bubbles on phones: just the score circle, with a small name
+     tag hanging underneath. The circle stays in the same place as on
+     desktop, so it still sits exactly on the spot. */
+  .bubble {
+    padding: 4px;
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .bubble-text {
+    position: absolute;
+    top: 48px;
+    left: 24px;
+    translate: -50% 0;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--glass-strong);
+    border: 1px solid var(--glass-border);
+  }
+
+  .bubble-name {
+    font-size: 12px;
+  }
+
+  .bubble-label {
+    display: none; /* the circle's color and number already say it */
+  }
+
+  /* With the whole island in view there's no room for every name, so
+     phones show just the score circles until you zoom in (the spot's
+     own page still shows its name). */
+  .zoomed-out .bubble-text {
+    display: none;
+  }
+
+  /* Phones: the bubble is just the circle, so no sliding is needed; the
+     name tag goes to the circle's left instead of underneath. */
+  .label-left .bubble {
+    --shift: 0px;
+    padding: 4px;
+  }
+
+  .label-left .bubble-text {
+    top: 14px;
+    left: auto;
+    right: 50px;
+    translate: none;
+  }
+
   .card {
     padding: 20px 18px;
   }

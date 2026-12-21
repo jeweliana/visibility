@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <!-- Makes the page fit phone screens instead of showing a shrunk desktop page. -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#060b14">
+  <meta name="theme-color" content="#f5efe4">
   <title>Visibility</title>
 
   <!-- Leaflet, the map library, loaded from a public server (unpkg).
@@ -15,7 +15,9 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
-  <link rel="stylesheet" href="/static/style.css">
+  <!-- Addresses without a "/" at the start are relative to this page, so
+       the site works both at jeweliana.github.io/visibility/ and locally. -->
+  <link rel="stylesheet" href="style.css">
 </head>
 
 <!-- The body's class says which view is showing: "view-map" (the whole
@@ -74,6 +76,12 @@
         Anything you're not sure about can stay on Unknown or blank.</p>
 
       <form id="rating-form">
+        <!-- A "honeypot" for spam bots: hidden from people (and from screen
+             readers and the Tab key), so only a bot would fill it in. -->
+        <div class="honeypot" aria-hidden="true">
+          <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+        </div>
+
         <label class="field">
           <span class="field-label">When were you in the water?</span>
           <input type="datetime-local" name="observed_at">
@@ -116,7 +124,7 @@
 
         <fieldset class="field">
           <legend class="field-label">Compared with what you saw, our score was</legend>
-          <div class="segmented">
+          <div class="segmented two-by-two">
             <label><input type="radio" name="prediction_rating" value="" checked><span>Unknown</span></label>
             <label><input type="radio" name="prediction_rating" value="too_high"><span>Too high</span></label>
             <label><input type="radio" name="prediction_rating" value="about_right"><span>About right</span></label>
@@ -133,6 +141,7 @@
     <footer class="fine">
       Conditions from Open-Meteo and NOAA tide predictions. The score is a hand-tuned
       0–100 rating, not a distance in feet; real ratings will make it better.
+      <br>Map imagery &copy; Esri, Maxar, Earthstar Geographics · Map by Leaflet.
     </footer>
   </main>
 
@@ -143,7 +152,8 @@
     <span class="rate-prompt-action">Add a rating</span>
   </button>
 
-  <script src="/static/charts.js"></script>
-  <script src="/static/app.js"></script>
+  <script src="config.js"></script>
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -201,7 +201,7 @@ def score_spot_now(spot):
     """Fetch a spot's conditions and score them for right now.
 
     Returns the score_clarity() result plus the inputs it was worked out
-    from. The web app (app.py) uses this for the map.
+    from. print_spot() below uses it.
     """
     now = spot_now(spot)
     inputs = build_inputs(fetch_history(spot, now.date()), now)
