@@ -24,6 +24,11 @@ LONGITUDE = -157.6938
 # Find station IDs at https://tidesandcurrents.noaa.gov/map/
 NOAA_STATION_ID = "1612340"  # Honolulu
 
+# The spot's time zone, so "now" and the times users type in mean local
+# time at the beach, not whatever zone your computer happens to be in.
+# Names come from the standard list, e.g. "America/Los_Angeles".
+SPOT_TIMEZONE = "Pacific/Honolulu"
+
 # If an API doesn't answer within this many seconds, give up instead of
 # hanging forever.
 TIMEOUT_SECONDS = 20
