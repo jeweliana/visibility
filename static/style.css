@@ -123,23 +123,15 @@ body {
 #map {
   width: 100%;
   height: 100%;
-  /* The satellite ocean's own navy. At in-between zoom levels the map
-     pictures can leave hairline gaps; in this color they disappear (and
-     the aqua wash lightens it like the rest of the ocean). */
-  background: #11283f;
+  /* Near-black navy, like the darkened ocean. At in-between zoom levels
+     the map pictures can leave hairline gaps; in this color they vanish. */
+  background: #0b0f16;
 }
 
-/* Brighten the satellite pictures a touch and soften their contrast, so
-   the water reads as lagoon blue and fits the light, coastal look. */
+/* Darken the satellite pictures a little (the original map look), so
+   the bubbles and glass panels stand out against them. */
 .leaflet-tile-pane {
-  filter: brightness(1.06) saturate(1.12) contrast(0.92);
-}
-
-/* The aqua wash (made in app.js) lightens the pictures under it rather
-   than painting over them. pointer-events: none lets drags reach the map. */
-.leaflet-wash-pane {
-  mix-blend-mode: screen;
-  pointer-events: none;
+  filter: brightness(0.72) saturate(0.9);
 }
 
 /* Leaflet's own controls, restyled to match. */

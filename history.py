@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from fetch_spot import TIMEOUT_SECONDS
+from spots import conditions_spot
 
 # How many days of conditions before the rated day to fetch and save.
 DAYS_BEFORE = 3
@@ -142,7 +143,11 @@ def fetch_history(spot, day, days_after=0):
     `day`, plus `days_after` more days of forecast. A rating uses 0; the
     spot page uses 2 to show the next 48 hours. Tides go one day further,
     so even the last hour can find "the next tide".
+
+    A spot with conditions_from (see spots.py) gets the other spot's data.
+    Doing that here means the page's scores and saved ratings both use it.
     """
+    spot = conditions_spot(spot)
     start = day - timedelta(days=DAYS_BEFORE)
     end = day + timedelta(days=days_after)
     return {

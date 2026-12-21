@@ -8,6 +8,9 @@ The spots the app knows about. To add one, copy a block and change it.
 - noaa_station_id: the nearest NOAA tide station
                    (find one at https://tidesandcurrents.noaa.gov/map/).
 - timezone:        the spot's local time zone.
+- conditions_from: optional. The id of another spot whose weather, waves
+                   and tides this spot uses. For spots so close to a
+                   better-known one that its conditions are the best guide.
 - label_side:      optional. "left" puts the name on the left of the map
                    bubble, for spots whose name would otherwise cover a
                    neighbour to their right. Leave it out for the usual right.
@@ -57,11 +60,26 @@ SPOTS = [
         # it, but the wave data comes from open ocean outside the reef, so
         # its wave penalty probably runs high. Ratings will tell.
         "id": "kaneohe-bay",
-        "name": "Kaneohe Bay, Oahu",
+        "name": "Kaneohe Bay Sandbar, Oahu",
         "latitude": 21.4625,
         "longitude": -157.8120,
         "noaa_station_id": "1612480",  # Mokuoloe (Coconut Island)
         "timezone": "Pacific/Honolulu",
+    },
+    {
+        # Patch reefs west of the sandbars, on the way to Chinaman's Hat.
+        # Little-known, so there's no data of its own to go on; the sandbar
+        # is a similar distance out and close by, so its conditions are used
+        # as the predictor. Ratings saved here keep this spot's own id, so
+        # later we can learn how the reefs differ from the sandbar.
+        "id": "kaneohe-reefs",
+        "name": "Kaneohe Bay Reefs, Oahu",
+        "latitude": 21.4840,
+        "longitude": -157.8330,
+        "noaa_station_id": "1612480",  # same as the sandbar
+        "timezone": "Pacific/Honolulu",
+        "conditions_from": "kaneohe-bay",
+        "label_side": "left",
     },
     {
         # Mokolii island, off Kualoa. Same wave-data caveat as Kaneohe Bay.
@@ -114,3 +132,11 @@ SPOTS = [
 
 # The same spots, looked up by id: SPOTS_BY_ID["lanikai"] -> the Lanikai dict.
 SPOTS_BY_ID = {spot["id"]: spot for spot in SPOTS}
+
+
+def conditions_spot(spot):
+    """The spot whose conditions to fetch for `spot`: itself, unless it
+    names another one with conditions_from."""
+    if "conditions_from" in spot:
+        return SPOTS_BY_ID[spot["conditions_from"]]
+    return spot

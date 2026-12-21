@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from clarity_score import build_inputs, hourly_value, score_clarity
 from history import DAYS_BEFORE, fetch_history, spot_now
+from spots import conditions_spot
 
 HOURS_AHEAD = 48
 # Fetch today plus 2 more days, so "48 hours from now" always fits.
@@ -48,8 +49,12 @@ def build_forecast(spot):
             "label": result["label"],
         })
 
+    source = conditions_spot(spot)
     return {
         "spot": spot,
+        # Name of the spot whose conditions were used, if it isn't this one,
+        # so the page can say so. None becomes null in the JSON file.
+        "conditions_from": source["name"] if source is not spot else None,
         "now": {
             "time": to_text(now),
             "score": now_result["score"],

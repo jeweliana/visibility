@@ -132,26 +132,11 @@ L.control.zoom({ position: "bottomright" }).addTo(map);
 
 // Satellite pictures ("tiles") from Esri. For a water-clarity app it's the
 // right backdrop: you can see the reefs and the color of the water. Esri
-// asks to be credited on the map. style.css softens them a little to fit
-// the light, coastal look.
+// asks to be credited on the map. style.css darkens them a little so the
+// bubbles and glass stand out.
 L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
   maxZoom: 18,
   attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics",
-}).addTo(map);
-
-// A pale aqua "wash" over the satellite pictures, so the deep navy ocean
-// reads as a lighter lagoon blue. Leaflet stacks its layers in "panes":
-// map pictures at level 200, markers at 600. We make our own pane at 250,
-// so the wash lands above the pictures but under the bubbles, and fill it
-// with one rectangle covering the whole world. style.css blends that pane
-// with "screen", which lightens dark colours a lot and light ones little.
-map.createPane("wash").style.zIndex = 250;
-L.rectangle([[-85, -180], [85, 180]], {
-  pane: "wash",
-  stroke: false,
-  fillColor: "#6fc2d0",
-  fillOpacity: 0.45,
-  interactive: false, // clicks go straight through to the map
 }).addTo(map);
 
 let spots = [];          // every spot, from data/spots.json
@@ -187,26 +172,31 @@ function bubbleIcon(spot, index) {
 // Some spots are only a few miles apart, so when the map is zoomed out
 // their score circles land on top of each other. This pushes any two
 // circles that are closer than MIN_GAP pixels apart, each by half of what's
-// missing, along the line between them. It's one simple pass, not a full
-// layout solver: fine for a handful of spots. The nudge uses the CSS
+// missing, along the line between them. Pushing one pair apart can crowd
+// another, so it goes over all the pairs 3 times. Not a full layout
+// solver, but fine for a handful of spots. The nudge uses the CSS
 // "translate" property, which adds to the position Leaflet sets with
 // "transform" instead of replacing it.
-const MIN_GAP = 46; // pixels; a score circle is 40px plus its white ring
+const MIN_GAP = 52; // pixels: a 48px bubble (circle and ring) plus a little air
 function declutter() {
   const points = Object.values(markers).map((marker) => {
     marker.getElement().style.translate = "";
     return { marker, at: map.latLngToLayerPoint(marker.getLatLng()), dx: 0, dy: 0 };
   });
-  for (let i = 0; i < points.length; i++) {
-    for (let j = i + 1; j < points.length; j++) {
-      const a = points[i], b = points[j];
-      let x = b.at.x - a.at.x, y = b.at.y - a.at.y;
-      const distance = Math.hypot(x, y) || 1;
-      if (distance >= MIN_GAP) continue;
-      const push = (MIN_GAP - distance) / 2;
-      x /= distance; y /= distance; // turn into a direction of length 1
-      a.dx -= x * push; a.dy -= y * push;
-      b.dx += x * push; b.dy += y * push;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < points.length; i++) {
+      for (let j = i + 1; j < points.length; j++) {
+        const a = points[i], b = points[j];
+        // Where each one is now, counting the nudges so far.
+        let x = (b.at.x + b.dx) - (a.at.x + a.dx);
+        let y = (b.at.y + b.dy) - (a.at.y + a.dy);
+        const distance = Math.hypot(x, y) || 1;
+        if (distance >= MIN_GAP) continue;
+        const push = (MIN_GAP - distance) / 2;
+        x /= distance; y /= distance; // turn into a direction of length 1
+        a.dx -= x * push; a.dy -= y * push;
+        b.dx += x * push; b.dy += y * push;
+      }
     }
   }
   for (const point of points) {
@@ -423,7 +413,11 @@ function renderSpot(forecast) {
   document.getElementById("hero-updated").textContent =
     `As of ${clockText(parseTime(now.time))} local time` +
     (hoursOld >= 3 ? ` (${Math.floor(hoursOld)} hours ago; updates may be paused)` : "") +
-    ". The score is relative, not a distance in feet.";
+    ". The score is relative, not a distance in feet." +
+    // Some spots borrow a nearby spot's conditions (see spots.py); say so.
+    (forecast.conditions_from
+      ? ` Uses conditions from ${forecast.conditions_from.split(",")[0]}, close by.`
+      : "");
 
   renderScoreChart(forecast);
   renderFactors(forecast);
